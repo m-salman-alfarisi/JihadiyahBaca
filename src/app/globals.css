@@ -1,26 +1,163 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-page: #f6f8f5;
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #f0f4ef;
+  --topbar-bg: rgba(255, 255, 255, 0.92);
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --border: #dfe6df;
+  --border-strong: #c6d3c7;
+
+  --emerald-950: #062818;
+  --emerald-900: #0b3b24;
+  --emerald-800: #0f5132;
+  --emerald-700: #146c43;
+  --emerald-600: #198754;
+  --emerald-100: #d1fae5;
+  --emerald-50: #ecfdf5;
+
+  --gold-600: #b47d17;
+  --gold-500: #c9962c;
+  --gold-400: #f59e0b;
+  --gold-100: #fef3c7;
+
+  --sky-700: #0369a1;
+  --sky-100: #e0f2fe;
+  --violet-700: #6d28d9;
+  --violet-100: #ede9fe;
+  --rose-600: #dc2626;
+  --rose-100: #fee2e2;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+[data-theme="dark"] {
+  --bg-page: #0c1410;
+  --bg-surface: #13201a;
+  --bg-surface-alt: #182921;
+  --topbar-bg: rgba(12, 20, 16, 0.9);
+  --text-primary: #f1f5f3;
+  --text-secondary: #b7c7be;
+  --text-muted: #8aa095;
+  --border: #253b30;
+  --border-strong: #325041;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --emerald-100: rgba(25, 135, 84, 0.22);
+  --emerald-50: rgba(25, 135, 84, 0.14);
+  --gold-100: rgba(245, 158, 11, 0.18);
+  --sky-100: rgba(14, 165, 233, 0.18);
+  --sky-700: #7dd3fc;
+  --violet-100: rgba(139, 92, 246, 0.2);
+  --violet-700: #c4b5fd;
+  --rose-100: rgba(239, 68, 68, 0.18);
+  --rose-600: #fca5a5;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-fraunces), Georgia, serif;
+}
+
+.jb-topbar {
+  background: var(--topbar-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+
+.jb-emblem {
+  background: linear-gradient(135deg, var(--emerald-800), var(--emerald-600));
+  border: 1px solid rgba(201, 150, 44, 0.5);
+}
+
+.jb-hero {
+  background: linear-gradient(135deg, #062818 0%, #0f5132 52%, #176a43 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+.jb-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0.08;
+  background-image: radial-gradient(#ffffff 1px, transparent 1px),
+    radial-gradient(#f59e0b 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+  pointer-events: none;
+}
+
+.jb-logo-badge {
+  background: #ffffff;
+  border: 1.5px solid rgba(201, 150, 44, 0.55);
+  box-shadow: 0 2px 10px rgba(6, 40, 24, 0.14);
+}
+
+.jb-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+}
+
+.jb-card-hover {
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.jb-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: var(--emerald-600);
+  box-shadow: 0 8px 24px rgba(11, 59, 36, 0.08);
+}
+
+.jb-input {
+  background-color: var(--bg-surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.jb-input:focus {
+  outline: none;
+  border-color: var(--emerald-600);
+}
+
+.jb-school-strip {
+  background: linear-gradient(90deg, var(--emerald-50), var(--bg-surface));
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--gold-500);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
