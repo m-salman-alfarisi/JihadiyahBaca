@@ -13,13 +13,14 @@ import {
   members,
 } from "@/db";
 import { getCurrentAdmin } from "@/lib/auth";
+import { sanitizeCsvCell } from "@/lib/code-generator";
 
 function toCsv(headers: string[], rows: (string | number)[][]): string {
-  const esc = (v: string | number) => {
-    const s = String(v ?? "");
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\r\n");
+  const body = [
+    headers.map(sanitizeCsvCell).join(","),
+    ...rows.map((r) => r.map(sanitizeCsvCell).join(",")),
+  ].join("\r\n");
+  return `\uFEFF${body}`;
 }
 
 async function buildWorkbookBuffer(sheetName: string, headers: string[], rows: (string | number)[][]) {
@@ -145,11 +146,10 @@ export async function GET(req: NextRequest) {
       .innerJoin(loanItems, eq(fines.loanItemId, loanItems.id))
       .innerJoin(bookCopies, eq(loanItems.bookCopyId, bookCopies.id))
       .innerJoin(books, eq(bookCopies.bookId, books.id))
+      .where(unit === "ALL" ? undefined : eq(members.unit, unit))
       .orderBy(desc(fines.createdAt));
 
-    rows = data
-      .filter((r) => unit === "ALL" || r.unit === unit)
-      .map((r) => [
+    rows = data.map((r) => [
         r.createdAt.toISOString().slice(0, 10),
         r.memberCode,
         r.memberName,
@@ -178,11 +178,10 @@ export async function GET(req: NextRequest) {
       })
       .from(bookCopies)
       .innerJoin(books, eq(bookCopies.bookId, books.id))
-      .innerJoin(categories, eq(books.categoryId, categories.id));
+      .innerJoin(categories, eq(books.categoryId, categories.id))
+      .where(unit === "ALL" ? undefined : eq(books.unit, unit));
 
-    rows = data
-      .filter((r) => unit === "ALL" || r.unit === unit)
-      .map((r) => [
+    rows = data.map((r) => [
         r.copyCode,
         r.title,
         r.categoryName,
@@ -197,10 +196,9 @@ export async function GET(req: NextRequest) {
     const data = await db
       .select()
       .from(digitalAccessLogs)
+      .where(unit === "ALL" ? undefined : eq(digitalAccessLogs.unitContext, unit))
       .orderBy(desc(digitalAccessLogs.accessedAt));
-    rows = data
-      .filter((r) => unit === "ALL" || r.unitContext === unit)
-      .map((r) => [
+    rows = data.map((r) => [
         r.accessedAt.toISOString().slice(0, 19).replace("T", " "),
         r.bookTitle,
         r.source,
@@ -237,11 +235,10 @@ export async function GET(req: NextRequest) {
       .innerJoin(members, eq(loans.memberId, members.id))
       .innerJoin(bookCopies, eq(loanItems.bookCopyId, bookCopies.id))
       .innerJoin(books, eq(bookCopies.bookId, books.id))
+      .where(unit === "ALL" ? undefined : eq(members.unit, unit))
       .orderBy(desc(loans.borrowedAt));
 
-    rows = data
-      .filter((r) => unit === "ALL" || r.unit === unit)
-      .map((r) => [
+    rows = data.map((r) => [
         r.loanCode,
         r.borrowedAt.toISOString().slice(0, 10),
         r.dueDate.toISOString().slice(0, 10),

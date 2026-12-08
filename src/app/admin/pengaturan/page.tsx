@@ -1,10 +1,14 @@
 import { asc, eq } from "drizzle-orm";
 import { admins, borrowingRules, db, librarySettings } from "@/db";
+import { ensureDefaultBorrowingRules } from "@/db/rules";
 import { PengaturanClient } from "@/components/admin/PengaturanClient";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPengaturanPage() {
+  const currentAdmin = await requireAdmin();
+  await ensureDefaultBorrowingRules();
   const rules = await db.select().from(borrowingRules).orderBy(asc(borrowingRules.memberType));
   const [settingsRow] = await db
     .select()
@@ -35,5 +39,16 @@ export default async function AdminPengaturanPage() {
     headLibrarianName: "Kepala Perpustakaan Jihadiyah",
   };
 
-  return <PengaturanClient rules={rules} settings={settings} adminsList={adminsList} />;
+  return (
+    <PengaturanClient
+      rules={rules}
+      settings={settings}
+      adminsList={adminsList}
+      currentAdmin={{
+        id: currentAdmin.id,
+        username: currentAdmin.username,
+        role: currentAdmin.role,
+      }}
+    />
+  );
 }

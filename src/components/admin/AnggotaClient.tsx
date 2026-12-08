@@ -1,13 +1,36 @@
 "use client";
 
-import { Plus, Printer, Upload } from "lucide-react";
+import { AlertTriangle, Pencil, Plus, Printer, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   batchUpdateMembersAction,
   createMemberAction,
+  deleteMemberAction,
+  updateMemberAction,
 } from "@/app/admin/anggota/actions";
+import { MEMBER_TYPE_LABELS, type MemberType } from "@/lib/borrowing-rules";
+
+function toMemberType(val: string): MemberType {
+  if (
+    val === "SISWA_MIS" ||
+    val === "SISWA_SMP" ||
+    val === "SMA" ||
+    val === "MAHASISWA" ||
+    val === "GURU" ||
+    val === "UMUM"
+  ) {
+    return val;
+  }
+  return "SISWA_MIS";
+}
+
+function defaultUnitForType(val: MemberType): "MIS" | "SMP" | "UMUM" {
+  if (val === "SISWA_MIS") return "MIS";
+  if (val === "SISWA_SMP") return "SMP";
+  return "UMUM";
+}
 
 export interface MemberRow {
   id: string;
@@ -27,14 +50,118 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
   const [unitFilter, setUnitFilter] = useState("ALL");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showAdd, setShowAdd] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [importBusy, setImportBusy] = useState(false);
   const [newClassInput, setNewClassInput] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<MemberRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Edit modal state
+  const [editTarget, setEditTarget] = useState<MemberRow | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editIdentifier, setEditIdentifier] = useState("");
+  const [editMemberType, setEditMemberType] = useState<MemberType>("SISWA_MIS");
+  const [editUnit, setEditUnit] = useState<"MIS" | "SMP" | "UMUM">("MIS");
+  const [editClassOrRole, setEditClassOrRole] = useState("");
+  const [editPhoneWa, setEditPhoneWa] = useState("");
+  const [editStatus, setEditStatus] = useState<"ACTIVE" | "INACTIVE" | "GRADUATED">("ACTIVE");
+  const [editError, setEditError] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const anyModalOpen = Boolean(deleteTarget || editTarget);
+
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        if (deleteTarget && !deleting) setDeleteTarget(null);
+        else if (editTarget && !savingEdit) setEditTarget(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [anyModalOpen, deleteTarget, deleting, editTarget, savingEdit]);
+
+  function openEditModal(m: MemberRow) {
+    setEditError("");
+    setEditTarget(m);
+    setEditFullName(m.fullName);
+    setEditIdentifier(m.identifier || "");
+    setEditMemberType(toMemberType(m.memberType));
+    setEditUnit(m.unit === "SMP" || m.unit === "UMUM" ? m.unit : "MIS");
+    setEditClassOrRole(m.classOrRole || "");
+    setEditPhoneWa(m.phoneWa || "");
+    setEditStatus(
+      m.status === "GRADUATED" || m.status === "INACTIVE" ? m.status : "ACTIVE"
+    );
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setSavingEdit(true);
+    setEditError("");
+    setMsg(null);
+    const res = await updateMemberAction({
+      id: editTarget.id,
+      fullName: editFullName,
+      identifier: editIdentifier,
+      memberType: editMemberType,
+      unit: editUnit,
+      classOrRole: editClassOrRole,
+      phoneWa: editPhoneWa,
+      status: editStatus,
+    });
+    setSavingEdit(false);
+
+    if ("error" in res && res.error) {
+      setEditError(res.error);
+      return;
+    }
+
+    const updatedName = editFullName.trim();
+    const updatedCode = editTarget.memberCode;
+    setEditTarget(null);
+    setMsg({
+      type: "ok",
+      text: `Data anggota ${updatedName} (${updatedCode}) berhasil diperbarui.`,
+    });
+    router.refresh();
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setMsg(null);
+    const res = await deleteMemberAction(deleteTarget.id);
+    setDeleting(false);
+
+    if ("error" in res && res.error) {
+      setDeleteTarget(null);
+      setMsg({ type: "err", text: res.error });
+      return;
+    }
+
+    const deletedName = deleteTarget.fullName;
+    const deletedCode = deleteTarget.memberCode;
+    setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
+    setDeleteTarget(null);
+    setMsg({
+      type: "ok",
+      text: `Anggota ${deletedName} (${deletedCode}) berhasil dihapus.`,
+    });
+    router.refresh();
+  }
 
   // Add form
   const [fullName, setFullName] = useState("");
   const [identifier, setIdentifier] = useState("");
-  const [memberType, setMemberType] = useState<"SISWA_MIS" | "SISWA_SMP" | "GURU">("SISWA_MIS");
+  const [memberType, setMemberType] = useState<MemberType>("SISWA_MIS");
   const [unit, setUnit] = useState<"MIS" | "SMP" | "UMUM">("MIS");
   const [classOrRole, setClassOrRole] = useState("4A");
   const [phoneWa, setPhoneWa] = useState("");
@@ -42,7 +169,13 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
   const filtered = initialMembers.filter((m) => {
     if (unitFilter !== "ALL" && m.unit !== unitFilter) return false;
     const q = search.trim().toLowerCase();
-    if (q && !`${m.fullName} ${m.memberCode} ${m.identifier} ${m.classOrRole}`.toLowerCase().includes(q)) {
+    const typeLabel = MEMBER_TYPE_LABELS[m.memberType] || m.memberType;
+    if (
+      q &&
+      !`${m.fullName} ${m.memberCode} ${m.identifier} ${m.classOrRole} ${m.memberType} ${typeLabel}`
+        .toLowerCase()
+        .includes(q)
+    ) {
       return false;
     }
     return true;
@@ -56,7 +189,7 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setMsg("");
+    setMsg(null);
     const res = await createMemberAction({
       fullName,
       identifier,
@@ -66,14 +199,17 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
       phoneWa,
     });
     if ("error" in res && res.error) {
-      setMsg(res.error);
+      setMsg({ type: "err", text: res.error });
       return;
     }
     setFullName("");
     setIdentifier("");
     setPhoneWa("");
     setShowAdd(false);
-    setMsg(`Anggota berhasil ditambahkan (${"memberCode" in res ? res.memberCode : ""}).`);
+    setMsg({
+      type: "ok",
+      text: `Anggota berhasil ditambahkan (${"memberCode" in res ? res.memberCode : ""}).`,
+    });
     router.refresh();
   }
 
@@ -81,19 +217,31 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
     const file = e.target.files?.[0];
     if (!file) return;
     setImportBusy(true);
-    setMsg("");
+    setMsg(null);
     const fd = new FormData();
     fd.append("file", file);
     fd.append("target", "members");
     const res = await fetch("/api/import", { method: "POST", body: fd });
-    const data = (await res.json()) as { imported?: number; error?: string };
+    const data = (await res.json()) as {
+      imported?: number;
+      skipped?: number;
+      errors?: string[];
+      error?: string;
+    };
     setImportBusy(false);
     e.target.value = "";
     if (!res.ok) {
-      setMsg(data.error || "Gagal import Excel anggota.");
+      setMsg({ type: "err", text: data.error || "Gagal import Excel anggota." });
       return;
     }
-    setMsg(`Import selesai! ${data.imported || 0} anggota ditambahkan.`);
+    const skipNote =
+      data.skipped && data.skipped > 0
+        ? ` (${data.skipped} baris dilewati${data.errors?.[0] ? `: ${data.errors[0]}` : ""})`
+        : "";
+    setMsg({
+      type: data.imported && data.imported > 0 ? "ok" : "err",
+      text: `Import selesai! ${data.imported || 0} anggota ditambahkan${skipNote}.`,
+    });
     router.refresh();
   }
 
@@ -121,7 +269,7 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
           >
             <Upload className="h-3.5 w-3.5" />
             <span>{importBusy ? "Mengimpor..." : "Import Excel"}</span>
-            <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} hidden />
+            <input type="file" accept=".xlsx,.csv" onChange={handleImport} hidden />
           </label>
           <Link
             href="/admin/cetak/kartu-anggota"
@@ -145,14 +293,23 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
 
       {msg && (
         <div
+          role="status"
           className="rounded-xl border px-4 py-2.5 text-xs font-semibold"
-          style={{
-            backgroundColor: "var(--emerald-50)",
-            borderColor: "var(--emerald-600)",
-            color: "var(--emerald-800)",
-          }}
+          style={
+            msg.type === "ok"
+              ? {
+                  backgroundColor: "var(--emerald-50)",
+                  borderColor: "var(--emerald-600)",
+                  color: "var(--emerald-800)",
+                }
+              : {
+                  backgroundColor: "var(--rose-100)",
+                  borderColor: "var(--rose-600)",
+                  color: "var(--rose-600)",
+                }
+          }
         >
-          {msg}
+          {msg.text}
         </div>
       )}
 
@@ -173,15 +330,18 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
               <select
                 value={memberType}
                 onChange={(e) => {
-                  const val = e.target.value as "SISWA_MIS" | "SISWA_SMP" | "GURU";
+                  const val = toMemberType(e.target.value);
                   setMemberType(val);
-                  setUnit(val === "SISWA_MIS" ? "MIS" : val === "SISWA_SMP" ? "SMP" : "UMUM");
+                  setUnit(defaultUnitForType(val));
                 }}
                 className="jb-input w-full rounded-xl px-3 py-2"
               >
                 <option value="SISWA_MIS">Siswa MIS</option>
                 <option value="SISWA_SMP">Siswa SMP</option>
+                <option value="SMA">Siswa SMA</option>
+                <option value="MAHASISWA">Mahasiswa</option>
                 <option value="GURU">Guru / Staf</option>
+                <option value="UMUM">Umum</option>
               </select>
             </div>
             <div>
@@ -251,7 +411,7 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
                   newClassOrRole: newClassInput,
                 });
                 setSelectedIds([]);
-                setMsg("Kelas anggota terpilih diperbarui.");
+                setMsg({ type: "ok", text: "Kelas anggota terpilih diperbarui." });
                 router.refresh();
               }}
               className="rounded-lg px-2.5 py-1 font-bold text-white cursor-pointer"
@@ -267,7 +427,7 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
                   actionType: "STATUS_GRADUATED",
                 });
                 setSelectedIds([]);
-                setMsg("Anggota terpilih ditandai Lulus.");
+                setMsg({ type: "ok", text: "Anggota terpilih ditandai Lulus." });
                 router.refresh();
               }}
               className="rounded-lg border px-2.5 py-1 font-semibold cursor-pointer"
@@ -296,7 +456,8 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
               <th className="py-2 pr-3">Nama Lengkap</th>
               <th className="py-2 pr-3">Kategori / Unit</th>
               <th className="py-2 pr-3">Kelas / Jabatan</th>
-              <th className="py-2">Status</th>
+              <th className="py-2 pr-3">Status</th>
+              <th className="py-2 text-center">Aksi</th>
             </tr>
           </thead>
           <tbody>
@@ -305,6 +466,7 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
                 <td className="py-2.5 pr-2">
                   <input
                     type="checkbox"
+                    aria-label={`Pilih ${m.fullName}`}
                     checked={selectedIds.includes(m.id)}
                     onChange={() => toggleSelect(m.id)}
                   />
@@ -317,10 +479,10 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
                   )}
                 </td>
                 <td className="py-2.5 pr-3">
-                  {m.memberType} &bull; {m.unit}
+                  {MEMBER_TYPE_LABELS[m.memberType] || m.memberType} &bull; {m.unit}
                 </td>
                 <td className="py-2.5 pr-3">{m.classOrRole}</td>
-                <td className="py-2.5">
+                <td className="py-2.5 pr-3">
                   <span
                     className="rounded-full px-2.5 py-0.5 font-bold"
                     style={
@@ -332,11 +494,299 @@ export function AnggotaClient({ initialMembers }: { initialMembers: MemberRow[] 
                     {m.status === "ACTIVE" ? "Aktif" : m.status === "GRADUATED" ? "Lulus" : "Nonaktif"}
                   </span>
                 </td>
+                <td className="py-2.5 text-center">
+                  <div className="inline-flex items-center justify-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(m)}
+                      aria-label={`Edit ${m.fullName}`}
+                      title={`Edit anggota ${m.fullName}`}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition hover:opacity-85 cursor-pointer"
+                      style={{ backgroundColor: "var(--sky-100)", color: "var(--sky-700)" }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(m)}
+                      aria-label={`Hapus ${m.fullName}`}
+                      title={`Hapus anggota ${m.fullName}`}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition hover:opacity-85 cursor-pointer"
+                      style={{ backgroundColor: "var(--rose-100)", color: "var(--rose-600)" }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Hapus</span>
+                    </button>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {editTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-member-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: "rgba(6, 40, 24, 0.65)", backdropFilter: "blur(4px)" }}
+          onClick={() => {
+            if (!savingEdit) setEditTarget(null);
+          }}
+        >
+          <div
+            className="jb-card w-full max-w-lg rounded-2xl p-5 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="edit-member-title" className="text-sm font-extrabold">
+                  Edit Data Anggota
+                </h2>
+                <p className="text-xs font-mono" style={{ color: "var(--text-muted)" }}>
+                  {editTarget.memberCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup form edit anggota"
+                disabled={savingEdit}
+                onClick={() => setEditTarget(null)}
+                className="rounded-lg border p-1 cursor-pointer disabled:opacity-50"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
+              {editError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border px-3 py-2 text-xs font-semibold"
+                  style={{
+                    backgroundColor: "var(--rose-100)",
+                    borderColor: "var(--rose-600)",
+                    color: "var(--rose-600)",
+                  }}
+                >
+                  {editError}
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label htmlFor="edit-fullName" className="mb-1 block font-bold">
+                    Nama Lengkap *
+                  </label>
+                  <input
+                    id="edit-fullName"
+                    required
+                    value={editFullName}
+                    onChange={(e) => setEditFullName(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-identifier" className="mb-1 block font-bold">
+                    NISN / NIS / NIP
+                  </label>
+                  <input
+                    id="edit-identifier"
+                    value={editIdentifier}
+                    onChange={(e) => setEditIdentifier(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-phoneWa" className="mb-1 block font-bold">
+                    No. WA (Opsional)
+                  </label>
+                  <input
+                    id="edit-phoneWa"
+                    value={editPhoneWa}
+                    onChange={(e) => setEditPhoneWa(e.target.value)}
+                    placeholder="62812..."
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-memberType" className="mb-1 block font-bold">
+                    Kategori Anggota
+                  </label>
+                  <select
+                    id="edit-memberType"
+                    value={editMemberType}
+                    onChange={(e) => {
+                      const val = toMemberType(e.target.value);
+                      setEditMemberType(val);
+                      setEditUnit(defaultUnitForType(val));
+                    }}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  >
+                    <option value="SISWA_MIS">Siswa MIS</option>
+                    <option value="SISWA_SMP">Siswa SMP</option>
+                    <option value="SMA">Siswa SMA</option>
+                    <option value="MAHASISWA">Mahasiswa</option>
+                    <option value="GURU">Guru / Staf</option>
+                    <option value="UMUM">Umum</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="edit-unit" className="mb-1 block font-bold">
+                    Unit
+                  </label>
+                  <select
+                    id="edit-unit"
+                    value={editUnit}
+                    onChange={(e) => setEditUnit(e.target.value as "MIS" | "SMP" | "UMUM")}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  >
+                    <option value="MIS">MIS</option>
+                    <option value="SMP">SMP</option>
+                    <option value="UMUM">UMUM</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="edit-classOrRole" className="mb-1 block font-bold">
+                    Kelas / Jabatan
+                  </label>
+                  <input
+                    id="edit-classOrRole"
+                    value={editClassOrRole}
+                    onChange={(e) => setEditClassOrRole(e.target.value)}
+                    placeholder="4A / 8B / Guru IPA"
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-status" className="mb-1 block font-bold">
+                    Status Keanggotaan
+                  </label>
+                  <select
+                    id="edit-status"
+                    value={editStatus}
+                    onChange={(e) =>
+                      setEditStatus(e.target.value as "ACTIVE" | "INACTIVE" | "GRADUATED")
+                    }
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  >
+                    <option value="ACTIVE">Aktif</option>
+                    <option value="GRADUATED">Lulus</option>
+                    <option value="INACTIVE">Nonaktif</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={() => setEditTarget(null)}
+                  className="rounded-xl border px-4 py-2 font-semibold cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: "var(--border)", backgroundColor: "var(--bg-surface)" }}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="rounded-xl px-4 py-2 font-bold text-white cursor-pointer disabled:opacity-60"
+                  style={{ backgroundColor: "var(--emerald-700)" }}
+                >
+                  {savingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-member-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: "rgba(6, 40, 24, 0.65)", backdropFilter: "blur(4px)" }}
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
+        >
+          <div
+            className="jb-card w-full max-w-md rounded-2xl p-5 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                  style={{ backgroundColor: "var(--rose-100)", color: "var(--rose-600)" }}
+                >
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 id="delete-member-title" className="text-sm font-extrabold">
+                    Konfirmasi Hapus Pengguna
+                  </h2>
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                    Tindakan ini tidak dapat dibatalkan.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup konfirmasi hapus"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border p-1 cursor-pointer disabled:opacity-50"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div
+              className="rounded-xl border p-3 text-xs space-y-1"
+              style={{ borderColor: "var(--border)", backgroundColor: "var(--bg-surface-alt)" }}
+            >
+              <div className="font-bold text-sm">{deleteTarget.fullName}</div>
+              <div style={{ color: "var(--text-secondary)" }}>
+                Kode: <span className="font-mono font-bold">{deleteTarget.memberCode}</span> &bull;{" "}
+                {deleteTarget.unit} ({deleteTarget.classOrRole || "-"})
+              </div>
+            </div>
+
+            <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              Apakah Anda yakin ingin menghapus data anggota ini dari sistem?
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-xl border px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                style={{ borderColor: "var(--border)", backgroundColor: "var(--bg-surface)" }}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60"
+                style={{ backgroundColor: "#dc2626" }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{deleting ? "Menghapus..." : "Ya, Hapus"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

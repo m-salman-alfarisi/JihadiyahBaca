@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -6,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -171,6 +173,9 @@ export const loanItems = pgTable(
     index("loan_items_loan_idx").on(t.loanId),
     index("loan_items_copy_idx").on(t.bookCopyId),
     index("loan_items_status_idx").on(t.status),
+    uniqueIndex("loan_items_active_copy_uniq")
+      .on(t.bookCopyId)
+      .where(sql`${t.status} = 'BORROWED'`),
   ]
 );
 

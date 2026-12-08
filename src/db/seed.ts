@@ -8,6 +8,7 @@ try {
 
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
+import { DEFAULT_BORROWING_RULES } from "../lib/borrowing-rules";
 import {
   admins,
   bookCopies,
@@ -67,33 +68,7 @@ async function seed() {
   }
 
   // 3. Borrowing Rules
-  const defaultRules = [
-    {
-      memberType: "SISWA_MIS",
-      maxBooks: 2,
-      loanDurationDays: 7,
-      maxRenewals: 1,
-      renewalDays: 3,
-      finePerDay: 500,
-    },
-    {
-      memberType: "SISWA_SMP",
-      maxBooks: 3,
-      loanDurationDays: 7,
-      maxRenewals: 1,
-      renewalDays: 7,
-      finePerDay: 1000,
-    },
-    {
-      memberType: "GURU",
-      maxBooks: 5,
-      loanDurationDays: 14,
-      maxRenewals: 2,
-      renewalDays: 7,
-      finePerDay: 0,
-    },
-  ];
-  for (const rule of defaultRules) {
+  for (const rule of DEFAULT_BORROWING_RULES) {
     await db.insert(borrowingRules).values(rule).onConflictDoNothing();
   }
 

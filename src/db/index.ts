@@ -31,12 +31,14 @@ export const pool =
   new Pool({
     connectionString,
     max: 10,
-    ssl: requiresSsl ? { rejectUnauthorized: false } : undefined,
+    ssl: requiresSsl
+      ? process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === "false"
+        ? { rejectUnauthorized: false }
+        : true
+      : undefined,
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.jbPgPool = pool;
-}
+globalForDb.jbPgPool = pool;
 
 export const db = drizzle(pool, { schema });
 export * from "./schema";

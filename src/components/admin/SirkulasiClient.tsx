@@ -1,9 +1,11 @@
 "use client";
 
-import { ArrowLeftRight, CalendarPlus, CheckCircle2, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { AlertCircle, ArrowLeftRight, CalendarPlus, CheckCircle2, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
   borrowBooksAction,
+  getActiveLoansSnapshot,
   lookupActiveLoanByCopy,
   lookupCopyForBorrow,
   lookupMemberForBorrow,
@@ -75,6 +77,7 @@ export function SirkulasiClient({
 }: {
   initialActiveLoans: ActiveLoanRow[];
 }) {
+  const router = useRouter();
   const [tab, setTab] = useState<"BORROW" | "RETURN">("BORROW");
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -92,6 +95,20 @@ export function SirkulasiClient({
   const [fineStatus, setFineStatus] = useState<"PAID" | "UNPAID" | "WAIVED">("PAID");
   const [returnNotes, setReturnNotes] = useState("");
   const [submittingReturn, setSubmittingReturn] = useState(false);
+
+  useEffect(() => {
+    setActiveLoans(initialActiveLoans);
+  }, [initialActiveLoans]);
+
+  async function refreshActiveLoans() {
+    try {
+      const latest = await getActiveLoansSnapshot();
+      setActiveLoans(latest);
+    } catch {
+      // Fallback to router refresh
+    }
+    router.refresh();
+  }
 
   async function handleMemberLookup(code: string) {
     setMessage(null);
@@ -150,6 +167,7 @@ export function SirkulasiClient({
       setMember(null);
       setCart([]);
       setBorrowNotes("");
+      await refreshActiveLoans();
     }
   }
 
@@ -195,6 +213,7 @@ export function SirkulasiClient({
       });
       setActiveLoans((prev) => prev.filter((a) => a.loanItemId !== returnTarget.loanItemId));
       setReturnTarget(null);
+      router.refresh();
     }
   }
 
@@ -217,6 +236,7 @@ export function SirkulasiClient({
         text: `Jatuh tempo ${returnTarget.copyCode} diperpanjang hingga ${nextDue}.`,
       });
       setReturnTarget(null);
+      await refreshActiveLoans();
     }
   }
 
@@ -284,7 +304,11 @@ export function SirkulasiClient({
                 }
           }
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {message.type === "ok" ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          )}
           <span>{message.text}</span>
         </div>
       )}

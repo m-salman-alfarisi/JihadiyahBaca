@@ -28,7 +28,7 @@ export function DigitalClient({
 }) {
   const router = useRouter();
   const [showAdd, setShowAdd] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [importBusy, setImportBusy] = useState(false);
 
   const [title, setTitle] = useState("");
@@ -42,7 +42,7 @@ export function DigitalClient({
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setMsg("");
+    setMsg(null);
     const res = await createDigitalBookAction({
       title,
       source,
@@ -54,13 +54,13 @@ export function DigitalClient({
       externalUrl,
     });
     if ("error" in res && res.error) {
-      setMsg(res.error);
+      setMsg({ type: "err", text: res.error });
       return;
     }
     setTitle("");
     setExternalUrl("");
     setShowAdd(false);
-    setMsg("Tautan buku digital resmi berhasil ditambahkan ke OPAC.");
+    setMsg({ type: "ok", text: "Tautan buku digital resmi berhasil ditambahkan ke OPAC." });
     router.refresh();
   }
 
@@ -68,19 +68,31 @@ export function DigitalClient({
     const file = e.target.files?.[0];
     if (!file) return;
     setImportBusy(true);
-    setMsg("");
+    setMsg(null);
     const fd = new FormData();
     fd.append("file", file);
     fd.append("target", "digital");
     const res = await fetch("/api/import", { method: "POST", body: fd });
-    const data = (await res.json()) as { imported?: number; error?: string };
+    const data = (await res.json()) as {
+      imported?: number;
+      skipped?: number;
+      errors?: string[];
+      error?: string;
+    };
     setImportBusy(false);
     e.target.value = "";
     if (!res.ok) {
-      setMsg(data.error || "Gagal import buku digital.");
+      setMsg({ type: "err", text: data.error || "Gagal import buku digital." });
       return;
     }
-    setMsg(`Import selesai! ${data.imported || 0} tautan bacaan digital ditambahkan.`);
+    const skipNote =
+      data.skipped && data.skipped > 0
+        ? ` (${data.skipped} baris dilewati${data.errors?.[0] ? `: ${data.errors[0]}` : ""})`
+        : "";
+    setMsg({
+      type: data.imported && data.imported > 0 ? "ok" : "err",
+      text: `Import selesai! ${data.imported || 0} tautan bacaan digital ditambahkan${skipNote}.`,
+    });
     router.refresh();
   }
 
@@ -108,7 +120,7 @@ export function DigitalClient({
           >
             <Upload className="h-3.5 w-3.5" />
             <span>{importBusy ? "Mengimpor..." : "Import Excel"}</span>
-            <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} hidden />
+            <input type="file" accept=".xlsx,.csv" onChange={handleImport} hidden />
           </label>
           <button
             type="button"
@@ -124,14 +136,23 @@ export function DigitalClient({
 
       {msg && (
         <div
+          role="status"
           className="rounded-xl border px-4 py-2.5 text-xs font-semibold"
-          style={{
-            backgroundColor: "var(--emerald-50)",
-            borderColor: "var(--emerald-600)",
-            color: "var(--emerald-800)",
-          }}
+          style={
+            msg.type === "ok"
+              ? {
+                  backgroundColor: "var(--emerald-50)",
+                  borderColor: "var(--emerald-600)",
+                  color: "var(--emerald-800)",
+                }
+              : {
+                  backgroundColor: "var(--rose-100)",
+                  borderColor: "var(--rose-600)",
+                  color: "var(--rose-600)",
+                }
+          }
         >
-          {msg}
+          {msg.text}
         </div>
       )}
 
@@ -244,8 +265,12 @@ export function DigitalClient({
                   </a>
                   <button
                     type="button"
+                    aria-label={`Hapus ${d.title}`}
+                    title="Hapus Tautan Digital"
                     onClick={async () => {
+                      if (!window.confirm(`Hapus tautan digital "${d.title}"?`)) return;
                       await deleteDigitalBookAction(d.id);
+                      setMsg({ type: "ok", text: `Tautan "${d.title}" dihapus.` });
                       router.refresh();
                     }}
                     className="rounded-lg p-1.5 cursor-pointer"

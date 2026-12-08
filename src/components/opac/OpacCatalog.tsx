@@ -142,6 +142,10 @@ function BookCoverThumb({
 }) {
   const [failed, setFailed] = useState(false);
 
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   const fallbackBg =
     unit === "MIS"
       ? "linear-gradient(145deg, #0b3b24, #198754)"
@@ -217,6 +221,25 @@ export function OpacCatalog({
   const [lightboxPhoto, setLightboxPhoto] = useState<GalleryItem | null>(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const sibiRequestIdRef = useRef(0);
+  const sibiAbortRef = useRef<AbortController | null>(null);
+
+  const anyModalOpen = Boolean(selectedPhysical || selectedSibi || lightboxPhoto);
+
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [anyModalOpen]);
+
+  useEffect(() => {
+    return () => {
+      sibiAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -252,17 +275,30 @@ export function OpacCatalog({
   }
 
   async function openSibiDetailModal(book: SibiBook) {
+    sibiAbortRef.current?.abort();
+    const controller = new AbortController();
+    sibiAbortRef.current = controller;
+    const reqId = ++sibiRequestIdRef.current;
+
     setSelectedSibi(book);
     setSibiDetail(null);
     setLoadingSibiDetail(true);
     try {
-      const res = await fetch(`/api/sibi/detail?id=${encodeURIComponent(book.id)}`);
-      if (res.ok) {
+      const res = await fetch(`/api/sibi/detail?id=${encodeURIComponent(book.id)}`, {
+        signal: controller.signal,
+      });
+      if (res.ok && reqId === sibiRequestIdRef.current) {
         const data = (await res.json()) as { detail?: SibiDetail };
-        if (data.detail) setSibiDetail(data.detail);
+        if (data.detail && reqId === sibiRequestIdRef.current) {
+          setSibiDetail(data.detail);
+        }
       }
+    } catch {
+      // Ignore abort / transient fetch errors
     } finally {
-      setLoadingSibiDetail(false);
+      if (reqId === sibiRequestIdRef.current) {
+        setLoadingSibiDetail(false);
+      }
     }
   }
 
@@ -1422,6 +1458,9 @@ export function OpacCatalog({
       {/* MODAL DETAIL BUKU FISIK & EKSEMPLAR */}
       {selectedPhysical && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detail buku ${selectedPhysical.title}`}
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: "rgba(6, 40, 24, 0.6)", backdropFilter: "blur(4px)" }}
           onClick={() => setSelectedPhysical(null)}
@@ -1437,6 +1476,7 @@ export function OpacCatalog({
               <h3 className="truncate text-sm font-bold">{selectedPhysical.title}</h3>
               <button
                 type="button"
+                aria-label="Tutup detail buku fisik"
                 onClick={() => setSelectedPhysical(null)}
                 className="rounded-lg border p-1 cursor-pointer"
                 style={{ borderColor: "var(--border)", backgroundColor: "var(--bg-surface)" }}
@@ -1521,6 +1561,9 @@ export function OpacCatalog({
       {/* MODAL DETAIL SIBI */}
       {selectedSibi && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detail buku digital ${selectedSibi.judul}`}
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: "rgba(6, 40, 24, 0.6)", backdropFilter: "blur(4px)" }}
           onClick={() => setSelectedSibi(null)}
@@ -1536,6 +1579,7 @@ export function OpacCatalog({
               <h3 className="truncate text-sm font-bold">{selectedSibi.judul}</h3>
               <button
                 type="button"
+                aria-label="Tutup detail buku SIBI"
                 onClick={() => setSelectedSibi(null)}
                 className="rounded-lg border p-1 cursor-pointer"
                 style={{ borderColor: "var(--border)", backgroundColor: "var(--bg-surface)" }}
@@ -1605,6 +1649,9 @@ export function OpacCatalog({
       {/* PHOTO LIGHTBOX MODAL */}
       {lightboxPhoto && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto ${lightboxPhoto.title}`}
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: "rgba(6, 40, 24, 0.82)", backdropFilter: "blur(6px)" }}
           onClick={() => setLightboxPhoto(null)}

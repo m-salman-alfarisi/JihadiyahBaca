@@ -14,9 +14,18 @@ export function formatCopyCode(unit: string, bookSeq: number, copySeq: number): 
   return `JHB-${prefix}-${bSeq}-${cSeq}`;
 }
 
+const MEMBER_PREFIX_MAP: Record<string, string> = {
+  SISWA_MIS: "MIS",
+  SISWA_SMP: "SMP",
+  SMA: "SMA",
+  MAHASISWA: "MHS",
+  GURU: "GRU",
+  UMUM: "UMM",
+};
+
 export function formatMemberCode(memberType: string, year: number, seq: number): string {
   const t = memberType.trim().toUpperCase();
-  const prefix = t === "SISWA_MIS" ? "MIS" : t === "SISWA_SMP" ? "SMP" : "GRU";
+  const prefix = MEMBER_PREFIX_MAP[t] ?? "UMM";
   const seqStr = String(Math.max(1, Math.floor(seq))).padStart(4, "0");
   return `${prefix}-${year}-${seqStr}`;
 }
@@ -30,6 +39,20 @@ export function formatLoanCode(date: Date, seq: number): string {
   return `TRX-${y}${m}${d}-${seqStr}`;
 }
 
+const ALLOWED_DIGITAL_HOST_SUFFIXES = [
+  "kemendikdasmen.go.id",
+  "kemdikbud.go.id",
+  "kemenag.go.id",
+  "cloudapp.web.id",
+];
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string): boolean {
+  return UUID_REGEX.test(value.trim());
+}
+
 export function isSafeExternalUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl.trim());
@@ -37,6 +60,27 @@ export function isSafeExternalUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function isAllowedDigitalRedirectUrl(rawUrl: string): boolean {
+  if (!isSafeExternalUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_DIGITAL_HOST_SUFFIXES.some(
+      (suffix) => host === suffix || host.endsWith(`.${suffix}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeCsvCell(v: string | number | null | undefined): string {
+  let s = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function formatRupiah(amount: number): string {

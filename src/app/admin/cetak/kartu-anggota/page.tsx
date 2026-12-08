@@ -4,7 +4,21 @@ import { KartuAnggotaPrintClient } from "@/components/admin/KartuAnggotaPrintCli
 
 export const dynamic = "force-dynamic";
 
-export default async function KartuAnggotaPage() {
+export default async function KartuAnggotaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; ids?: string }>;
+}) {
+  const params = await searchParams;
+  const initialQuery = typeof params.q === "string" ? params.q : "";
+  const initialSelectedIds =
+    typeof params.ids === "string" && params.ids.trim()
+      ? params.ids
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+
   const rows = await db
     .select({
       id: members.id,
@@ -28,6 +42,8 @@ export default async function KartuAnggotaPage() {
     <KartuAnggotaPrintClient
       membersList={rows}
       foundationName={settings?.foundationName || "Yayasan Jihadiyah Palembang"}
+      initialQuery={initialQuery}
+      initialSelectedIds={initialSelectedIds}
     />
   );
 }

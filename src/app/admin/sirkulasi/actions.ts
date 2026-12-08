@@ -135,6 +135,7 @@ export async function borrowBooksAction(input: {
         .from(members)
         .innerJoin(borrowingRules, eq(members.memberType, borrowingRules.memberType))
         .where(eq(members.id, input.memberId))
+        .for("update", { of: members })
         .limit(1);
 
       if (!memberRow) {
@@ -150,7 +151,8 @@ export async function borrowBooksAction(input: {
       const copies = await tx
         .select()
         .from(bookCopies)
-        .where(inArray(bookCopies.id, uniqueCopyIds));
+        .where(inArray(bookCopies.id, uniqueCopyIds))
+        .for("update");
 
       if (copies.length !== uniqueCopyIds.length) {
         throw new Error("Sebagian eksemplar tidak ditemukan.");
@@ -176,10 +178,26 @@ export async function borrowBooksAction(input: {
 
       const now = new Date();
       const dueDate = calculateDueDate(now, memberRow.loanDurationDays);
-      const [{ seqCount }] = await tx
-        .select({ seqCount: sql<number>`COUNT(*)::int` })
-        .from(loans);
-      const loanCode = formatLoanCode(now, Number(seqCount || 0) + 1);
+      const datePrefix = formatLoanCode(now, 1).slice(0, 13); // "TRX-YYYYMMDD-"
+      const todayLoans = await tx
+        .select({ loanCode: loans.loanCode })
+        .from(loans)
+        .where(ilike(loans.loanCode, `${datePrefix}%`));
+      let maxSeq = 0;
+      for (const row of todayLoans) {
+        const tail = row.loanCode.split("-")[2];
+        if (tail && /^\d+$/.test(tail)) {
+          const n = parseInt(tail, 10);
+          if (n > maxSeq) maxSeq = n;
+        }
+      }
+      const existingTodaySet = new Set(todayLoans.map((r) => r.loanCode));
+      let nextSeq = maxSeq + 1;
+      let loanCode = formatLoanCode(now, nextSeq);
+      while (existingTodaySet.has(loanCode)) {
+        nextSeq += 1;
+        loanCode = formatLoanCode(now, nextSeq);
+      }
 
       const [loan] = await tx
         .insert(loans)
@@ -193,6 +211,16 @@ export async function borrowBooksAction(input: {
         .returning();
 
       for (const copy of copies) {
+        const updatedCopies = await tx
+          .update(bookCopies)
+          .set({ status: "BORROWED" })
+          .where(and(eq(bookCopies.id, copy.id), eq(bookCopies.status, "AVAILABLE")))
+          .returning({ id: bookCopies.id });
+
+        if (updatedCopies.length === 0) {
+          throw new Error(`Eksemplar ${copy.copyCode} baru saja dipinjam transaksi lain.`);
+        }
+
         await tx.insert(loanItems).values({
           loanId: loan.id,
           bookCopyId: copy.id,
@@ -200,11 +228,6 @@ export async function borrowBooksAction(input: {
           finePerDaySnapshot: memberRow.finePerDay,
           status: "BORROWED",
         });
-
-        await tx
-          .update(bookCopies)
-          .set({ status: "BORROWED" })
-          .where(eq(bookCopies.id, copy.id));
       }
 
       return { loanCode, dueDate: dueDate.toISOString(), count: copies.length };
@@ -304,6 +327,7 @@ export async function returnBookAction(input: {
         .innerJoin(loans, eq(loanItems.loanId, loans.id))
         .innerJoin(bookCopies, eq(loanItems.bookCopyId, bookCopies.id))
         .where(eq(loanItems.id, input.loanItemId))
+        .for("update", { of: loanItems })
         .limit(1);
 
       const item = rows[0];
@@ -398,6 +422,7 @@ export async function renewLoanItemAction(loanItemId: string) {
         .innerJoin(members, eq(loans.memberId, members.id))
         .innerJoin(borrowingRules, eq(members.memberType, borrowingRules.memberType))
         .where(eq(loanItems.id, loanItemId))
+        .for("update", { of: loanItems })
         .limit(1);
 
       const item = rows[0];

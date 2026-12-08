@@ -19,8 +19,12 @@ export function BarcodeScanner({
   const [value, setValue] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
-  const readerId = useId().replace(/:/g, "_");
+  const rawId = useId().replace(/:/g, "_");
+  const readerId = `qr_reader_${rawId}`;
+  const inputId = `barcode_input_${rawId}`;
   const inputRef = useRef<HTMLInputElement>(null);
+  const onDetectedRef = useRef(onDetected);
+  onDetectedRef.current = onDetected;
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
@@ -28,8 +32,17 @@ export function BarcodeScanner({
 
   useEffect(() => {
     if (!cameraOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setCameraOpen(false);
+    }
+    window.addEventListener("keydown", handleEsc);
+
     let scannerInstance: { stop: () => Promise<void>; clear: () => void } | null = null;
     let cancelled = false;
+    let hasDetected = false;
 
     async function startCamera() {
       setCameraError("");
@@ -42,21 +55,25 @@ export function BarcodeScanner({
           { facingMode: "environment" },
           { fps: 10, qrbox: { width: 240, height: 160 } },
           (decodedText) => {
+            if (hasDetected) return;
             const clean = decodedText.trim();
             if (clean) {
+              hasDetected = true;
               setValue(clean);
-              onDetected(clean);
+              onDetectedRef.current(clean);
               setCameraOpen(false);
             }
           },
           () => {}
         );
       } catch (err) {
-        setCameraError(
-          err instanceof Error
-            ? `Kamera tidak tersedia: ${err.message}`
-            : "Gagal mengakses kamera perangkat."
-        );
+        if (!cancelled) {
+          setCameraError(
+            err instanceof Error
+              ? `Kamera tidak tersedia: ${err.message}`
+              : "Gagal mengakses kamera perangkat."
+          );
+        }
       }
     }
 
@@ -64,6 +81,8 @@ export function BarcodeScanner({
 
     return () => {
       cancelled = true;
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleEsc);
       if (scannerInstance) {
         scannerInstance
           .stop()
@@ -71,7 +90,7 @@ export function BarcodeScanner({
           .catch(() => {});
       }
     };
-  }, [cameraOpen, readerId, onDetected]);
+  }, [cameraOpen, readerId]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -83,7 +102,9 @@ export function BarcodeScanner({
 
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-bold">{label}</label>
+      <label htmlFor={inputId} className="block text-xs font-bold">
+        {label}
+      </label>
       <form onSubmit={handleSubmit} className="flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-[200px]">
           <QrCode
@@ -91,6 +112,7 @@ export function BarcodeScanner({
             style={{ color: "var(--text-muted)" }}
           />
           <input
+            id={inputId}
             ref={inputRef}
             type="text"
             value={value}
@@ -120,6 +142,9 @@ export function BarcodeScanner({
 
       {cameraOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scan Barcode atau QR dengan Kamera"
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: "rgba(6, 40, 24, 0.65)" }}
           onClick={() => setCameraOpen(false)}
@@ -132,6 +157,7 @@ export function BarcodeScanner({
               <h3 className="text-sm font-bold">Scan Barcode / QR dengan Kamera</h3>
               <button
                 type="button"
+                aria-label="Tutup kamera"
                 onClick={() => setCameraOpen(false)}
                 className="rounded-lg border p-1 cursor-pointer"
                 style={{ borderColor: "var(--border)" }}

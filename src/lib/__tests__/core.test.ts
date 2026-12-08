@@ -10,7 +10,10 @@ import {
   formatCopyCode,
   formatLoanCode,
   formatMemberCode,
+  isAllowedDigitalRedirectUrl,
   isSafeExternalUrl,
+  isUuid,
+  sanitizeCsvCell,
 } from "@/lib/code-generator";
 import { mapUnit, normalizeSibiBook, parseKelas, parseMapel } from "@/lib/sibi";
 
@@ -92,7 +95,10 @@ describe("code generator and URL safety", () => {
 
     expect(formatMemberCode("SISWA_MIS", 2026, 7)).toBe("MIS-2026-0007");
     expect(formatMemberCode("SISWA_SMP", 2026, 12)).toBe("SMP-2026-0012");
+    expect(formatMemberCode("SMA", 2026, 3)).toBe("SMA-2026-0003");
+    expect(formatMemberCode("MAHASISWA", 2026, 8)).toBe("MHS-2026-0008");
     expect(formatMemberCode("GURU", 2026, 2)).toBe("GRU-2026-0002");
+    expect(formatMemberCode("UMUM", 2026, 5)).toBe("UMM-2026-0005");
 
     expect(formatLoanCode(new Date("2026-12-07T10:00:00+07:00"), 3)).toBe("TRX-20261207-0003");
   });
@@ -103,6 +109,35 @@ describe("code generator and URL safety", () => {
     expect(isSafeExternalUrl("javascript:alert(1)")).toBe(false);
     expect(isSafeExternalUrl("data:text/html,xss")).toBe(false);
     expect(isSafeExternalUrl("not-a-url")).toBe(false);
+  });
+
+  it("restricts unauthenticated digital redirects to official SIBI/Kemenag hosts", () => {
+    expect(
+      isAllowedDigitalRedirectUrl("https://buku.kemendikdasmen.go.id/katalog/matematika")
+    ).toBe(true);
+    expect(
+      isAllowedDigitalRedirectUrl("https://static-sc.cloudapp.web.id/content/pdf/test.pdf")
+    ).toBe(true);
+    expect(
+      isAllowedDigitalRedirectUrl("https://madrasah.kemenag.go.id/buku/")
+    ).toBe(true);
+    expect(isAllowedDigitalRedirectUrl("https://evil.example/phish")).toBe(false);
+    expect(
+      isAllowedDigitalRedirectUrl("https://buku.kemendikdasmen.go.id.evil.example/x")
+    ).toBe(false);
+    expect(isAllowedDigitalRedirectUrl("javascript:alert(1)")).toBe(false);
+  });
+
+  it("validates UUID strings and neutralizes CSV formula injection", () => {
+    expect(isUuid("550e8400-e29b-41d4-a716-446655440000")).toBe(true);
+    expect(isUuid("not-a-uuid")).toBe(false);
+
+    expect(sanitizeCsvCell("=CMD|' /C calc'!A0")).toBe("'=CMD|' /C calc'!A0");
+    expect(sanitizeCsvCell("+1+1")).toBe("'+1+1");
+    expect(sanitizeCsvCell("-100")).toBe("'-100");
+    expect(sanitizeCsvCell("@SUM(A1:A2)")).toBe("'@SUM(A1:A2)");
+    expect(sanitizeCsvCell('Buku "A", Kelas 5')).toBe('"Buku ""A"", Kelas 5"');
+    expect(sanitizeCsvCell("Normal Title")).toBe("Normal Title");
   });
 });
 

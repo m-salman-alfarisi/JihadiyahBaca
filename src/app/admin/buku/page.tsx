@@ -15,10 +15,12 @@ export default async function AdminBukuPage() {
       author: books.author,
       publisher: books.publisher,
       publishYear: books.publishYear,
+      categoryId: books.categoryId,
       categoryName: categories.name,
       unit: books.unit,
       gradeLevel: books.gradeLevel,
       shelfLocation: books.shelfLocation,
+      description: books.description,
     })
     .from(books)
     .innerJoin(categories, eq(books.categoryId, categories.id))

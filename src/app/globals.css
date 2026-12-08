@@ -126,6 +126,14 @@ body {
 .jb-input:focus {
   outline: none;
   border-color: var(--emerald-600);
+  box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.22);
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--emerald-600);
+  outline-offset: 2px;
 }
 
 .jb-school-strip {
@@ -150,6 +158,8 @@ body {
   body {
     background: #ffffff !important;
     color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .no-print {

@@ -1,14 +1,14 @@
 "use client";
 
-import { Plus, Printer, Trash2, Upload } from "lucide-react";
+import { Pencil, Plus, Printer, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  addCopiesToBookAction,
   createPhysicalBookAction,
   deleteBookAction,
   updateCopyStatusAction,
+  updatePhysicalBookAction,
 } from "@/app/admin/buku/actions";
 
 export interface AdminBookItem {
@@ -18,10 +18,12 @@ export interface AdminBookItem {
   author: string;
   publisher: string;
   publishYear: number | null;
+  categoryId: string;
   categoryName: string;
   unit: string;
   gradeLevel: string;
   shelfLocation: string;
+  description: string;
   copies: {
     id: string;
     copyCode: string;
@@ -42,7 +44,7 @@ export function BukuClient({
   const [unitFilter, setUnitFilter] = useState("ALL");
   const [showAdd, setShowAdd] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [importBusy, setImportBusy] = useState(false);
 
   // Add form
@@ -56,6 +58,84 @@ export function BukuClient({
   const [shelfLocation, setShelfLocation] = useState("Rak A-1");
   const [initialCopies, setInitialCopies] = useState(3);
 
+  // Edit modal state
+  const [editTarget, setEditTarget] = useState<AdminBookItem | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editAuthor, setEditAuthor] = useState("");
+  const [editPublisher, setEditPublisher] = useState("");
+  const [editPublishYear, setEditPublishYear] = useState("");
+  const [editIsbn, setEditIsbn] = useState("");
+  const [editCategoryId, setEditCategoryId] = useState("");
+  const [editUnit, setEditUnit] = useState("MIS");
+  const [editGradeLevel, setEditGradeLevel] = useState("");
+  const [editShelfLocation, setEditShelfLocation] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editCopiesCount, setEditCopiesCount] = useState(1);
+  const [editError, setEditError] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  useEffect(() => {
+    if (!editTarget) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !savingEdit) setEditTarget(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [editTarget, savingEdit]);
+
+  function openEditModal(b: AdminBookItem) {
+    setEditError("");
+    setEditTarget(b);
+    setEditTitle(b.title);
+    setEditAuthor(b.author || "");
+    setEditPublisher(b.publisher || "");
+    setEditPublishYear(b.publishYear ? String(b.publishYear) : "");
+    setEditIsbn(b.isbn || "");
+    setEditCategoryId(b.categoryId || categoriesList[0]?.id || "");
+    setEditUnit(b.unit || "MIS");
+    setEditGradeLevel(b.gradeLevel || "");
+    setEditShelfLocation(b.shelfLocation || "");
+    setEditDescription(b.description || "");
+    setEditCopiesCount(Math.max(1, b.copies.length));
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setSavingEdit(true);
+    setEditError("");
+    setMsg(null);
+    const parsedYear = editPublishYear.trim() ? parseInt(editPublishYear.trim(), 10) : null;
+    const res = await updatePhysicalBookAction({
+      id: editTarget.id,
+      title: editTitle,
+      author: editAuthor,
+      publisher: editPublisher,
+      publishYear: parsedYear && !isNaN(parsedYear) ? parsedYear : null,
+      isbn: editIsbn,
+      categoryId: editCategoryId,
+      unit: editUnit,
+      gradeLevel: editGradeLevel,
+      shelfLocation: editShelfLocation,
+      description: editDescription,
+      targetCopies: editCopiesCount,
+    });
+    setSavingEdit(false);
+    if ("error" in res && res.error) {
+      setEditError(res.error);
+      return;
+    }
+    const updatedTitle = editTitle.trim();
+    setEditTarget(null);
+    setMsg({ type: "ok", text: `Data buku "${updatedTitle}" berhasil diperbarui.` });
+    router.refresh();
+  }
+
   const filtered = booksList.filter((b) => {
     if (unitFilter !== "ALL" && b.unit !== unitFilter) return false;
     const q = search.trim().toLowerCase();
@@ -67,7 +147,7 @@ export function BukuClient({
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setMsg("");
+    setMsg(null);
     const res = await createPhysicalBookAction({
       isbn,
       title,
@@ -80,7 +160,7 @@ export function BukuClient({
       initialCopies,
     });
     if ("error" in res && res.error) {
-      setMsg(res.error);
+      setMsg({ type: "err", text: res.error });
       return;
     }
     setTitle("");
@@ -88,7 +168,7 @@ export function BukuClient({
     setPublisher("");
     setIsbn("");
     setShowAdd(false);
-    setMsg("Buku fisik beserta eksemplar unik berhasil ditambahkan.");
+    setMsg({ type: "ok", text: "Buku fisik beserta eksemplar unik berhasil ditambahkan." });
     router.refresh();
   }
 
@@ -96,19 +176,31 @@ export function BukuClient({
     const file = e.target.files?.[0];
     if (!file) return;
     setImportBusy(true);
-    setMsg("");
+    setMsg(null);
     const fd = new FormData();
     fd.append("file", file);
     fd.append("target", "books");
     const res = await fetch("/api/import", { method: "POST", body: fd });
-    const data = (await res.json()) as { imported?: number; error?: string };
+    const data = (await res.json()) as {
+      imported?: number;
+      skipped?: number;
+      errors?: string[];
+      error?: string;
+    };
     setImportBusy(false);
     e.target.value = "";
     if (!res.ok) {
-      setMsg(data.error || "Gagal import Excel buku.");
+      setMsg({ type: "err", text: data.error || "Gagal import Excel buku." });
       return;
     }
-    setMsg(`Import selesai! ${data.imported || 0} judul buku fisik ditambahkan.`);
+    const skipNote =
+      data.skipped && data.skipped > 0
+        ? ` (${data.skipped} baris dilewati${data.errors?.[0] ? `: ${data.errors[0]}` : ""})`
+        : "";
+    setMsg({
+      type: data.imported && data.imported > 0 ? "ok" : "err",
+      text: `Import selesai! ${data.imported || 0} judul buku fisik ditambahkan${skipNote}.`,
+    });
     router.refresh();
   }
 
@@ -137,7 +229,7 @@ export function BukuClient({
           >
             <Upload className="h-3.5 w-3.5" />
             <span>{importBusy ? "Mengimpor..." : "Import Excel/CSV"}</span>
-            <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} hidden />
+            <input type="file" accept=".xlsx,.csv" onChange={handleImport} hidden />
           </label>
 
           <Link
@@ -163,14 +255,23 @@ export function BukuClient({
 
       {msg && (
         <div
+          role="status"
           className="rounded-xl border px-4 py-2.5 text-xs font-semibold"
-          style={{
-            backgroundColor: "var(--emerald-50)",
-            borderColor: "var(--emerald-600)",
-            color: "var(--emerald-800)",
-          }}
+          style={
+            msg.type === "ok"
+              ? {
+                  backgroundColor: "var(--emerald-50)",
+                  borderColor: "var(--emerald-600)",
+                  color: "var(--emerald-800)",
+                }
+              : {
+                  backgroundColor: "var(--rose-100)",
+                  borderColor: "var(--rose-600)",
+                  color: "var(--rose-600)",
+                }
+          }
         >
-          {msg}
+          {msg.text}
         </div>
       )}
 
@@ -348,23 +449,24 @@ export function BukuClient({
                   </button>
                   <button
                     type="button"
-                    onClick={async () => {
-                      await addCopiesToBookAction(b.id, 1);
-                      setMsg(`1 eksemplar baru ditambahkan ke "${b.title}".`);
-                      router.refresh();
-                    }}
-                    className="rounded-xl px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                    style={{ backgroundColor: "var(--emerald-700)" }}
+                    onClick={() => openEditModal(b)}
+                    aria-label={`Edit ${b.title}`}
+                    title="Edit Buku"
+                    className="rounded-xl p-2 cursor-pointer transition hover:opacity-85"
+                    style={{ backgroundColor: "var(--sky-100)", color: "var(--sky-700)" }}
                   >
-                    +1 Salinan
+                    <Pencil className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
                     onClick={async () => {
                       if (!window.confirm(`Hapus buku "${b.title}" beserta seluruh eksemplarnya?`)) return;
                       const res = await deleteBookAction(b.id);
-                      if ("error" in res && res.error) setMsg(res.error);
-                      else router.refresh();
+                      if ("error" in res && res.error) setMsg({ type: "err", text: res.error });
+                      else {
+                        setMsg({ type: "ok", text: `Buku "${b.title}" berhasil dihapus.` });
+                        router.refresh();
+                      }
                     }}
                     className="rounded-xl p-1.5 cursor-pointer"
                     style={{ color: "var(--rose-600)" }}
@@ -421,6 +523,228 @@ export function BukuClient({
           );
         })}
       </div>
+
+      {editTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-book-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: "rgba(6, 40, 24, 0.65)", backdropFilter: "blur(4px)" }}
+          onClick={() => {
+            if (!savingEdit) setEditTarget(null);
+          }}
+        >
+          <div
+            className="jb-card w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl p-5 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="edit-book-title" className="text-sm font-extrabold">
+                  Edit Data Buku Fisik
+                </h2>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  Perbarui judul, kategori, lokasi rak, dan keterangan buku.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup form edit buku"
+                disabled={savingEdit}
+                onClick={() => setEditTarget(null)}
+                className="rounded-lg border p-1 cursor-pointer disabled:opacity-50"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
+              {editError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border px-3 py-2 text-xs font-semibold"
+                  style={{
+                    backgroundColor: "var(--rose-100)",
+                    borderColor: "var(--rose-600)",
+                    color: "var(--rose-600)",
+                  }}
+                >
+                  {editError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label htmlFor="edit-book-judul" className="mb-1 block font-bold">
+                    Judul Buku *
+                  </label>
+                  <input
+                    id="edit-book-judul"
+                    required
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-book-author" className="mb-1 block font-bold">
+                    Pengarang
+                  </label>
+                  <input
+                    id="edit-book-author"
+                    value={editAuthor}
+                    onChange={(e) => setEditAuthor(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-book-publisher" className="mb-1 block font-bold">
+                    Penerbit
+                  </label>
+                  <input
+                    id="edit-book-publisher"
+                    value={editPublisher}
+                    onChange={(e) => setEditPublisher(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-book-isbn" className="mb-1 block font-bold">
+                    ISBN
+                  </label>
+                  <input
+                    id="edit-book-isbn"
+                    value={editIsbn}
+                    onChange={(e) => setEditIsbn(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-book-year" className="mb-1 block font-bold">
+                    Tahun Terbit
+                  </label>
+                  <input
+                    id="edit-book-year"
+                    type="number"
+                    min={1900}
+                    max={2100}
+                    value={editPublishYear}
+                    onChange={(e) => setEditPublishYear(e.target.value)}
+                    placeholder="2024"
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-book-category" className="mb-1 block font-bold">
+                    Kategori
+                  </label>
+                  <select
+                    id="edit-book-category"
+                    value={editCategoryId}
+                    onChange={(e) => setEditCategoryId(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  >
+                    {categoriesList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="edit-book-unit" className="mb-1 block font-bold">
+                    Unit Sekolah
+                  </label>
+                  <select
+                    id="edit-book-unit"
+                    value={editUnit}
+                    onChange={(e) => setEditUnit(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  >
+                    <option value="MIS">MIS Jihadiyah</option>
+                    <option value="SMP">SMP Jihadiyah</option>
+                    <option value="UMUM">Umum / Referensi</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="edit-book-grade" className="mb-1 block font-bold">
+                    Kelas / Level
+                  </label>
+                  <input
+                    id="edit-book-grade"
+                    value={editGradeLevel}
+                    onChange={(e) => setEditGradeLevel(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-book-shelf" className="mb-1 block font-bold">
+                    Lokasi Rak
+                  </label>
+                  <input
+                    id="edit-book-shelf"
+                    value={editShelfLocation}
+                    onChange={(e) => setEditShelfLocation(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-book-copies" className="mb-1 block font-bold">
+                    Jumlah Salinan / Eksemplar
+                  </label>
+                  <input
+                    id="edit-book-copies"
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={editCopiesCount}
+                    onChange={(e) => setEditCopiesCount(parseInt(e.target.value || "1", 10))}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                  <span className="mt-1 block text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    Saat ini {editTarget.copies.length} eksemplar (
+                    {editTarget.copies.filter((c) => c.status === "BORROWED").length} sedang dipinjam)
+                  </span>
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="edit-book-desc" className="mb-1 block font-bold">
+                    Deskripsi (Opsional)
+                  </label>
+                  <textarea
+                    id="edit-book-desc"
+                    rows={2}
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    className="jb-input w-full rounded-xl px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={() => setEditTarget(null)}
+                  className="rounded-xl border px-4 py-2 font-semibold cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: "var(--border)", backgroundColor: "var(--bg-surface)" }}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="rounded-xl px-4 py-2 font-bold text-white cursor-pointer disabled:opacity-60"
+                  style={{ backgroundColor: "var(--emerald-700)" }}
+                >
+                  {savingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
